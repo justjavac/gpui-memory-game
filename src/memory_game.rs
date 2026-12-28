@@ -4,7 +4,7 @@ use crate::styled::StyledExt;
 use crate::utils::{CARD_PAIRS, TOTAL_CARDS, create_cards};
 use gpui::prelude::*;
 use gpui::{Context, Window, div, linear_color_stop, linear_gradient};
-use smallvec::{SmallVec, smallvec};
+use smallvec::SmallVec;
 use std::time::Duration;
 
 const MATCH_DELAY: Duration = Duration::from_millis(420);
@@ -18,9 +18,9 @@ const MISMATCH_DELAY: Duration = Duration::from_millis(760);
 /// The rendering logic uses GPUI's element system to create a responsive and visually appealing game interface.
 pub struct MemoryGame {
   /// The collection of memory cards in the game.
-  cards: SmallVec<[MemoryCard; TOTAL_CARDS]>,
+  cards: SmallVec<MemoryCard, TOTAL_CARDS>,
   /// Indexes of currently flipped cards.
-  flipped_indexes: SmallVec<[usize; 2]>,
+  flipped_indexes: SmallVec<usize, 2>,
   /// The number of matches found so far.
   matches: u8,
   /// Flag indicating if the game is currently checking for a match.
@@ -34,7 +34,7 @@ impl MemoryGame {
     let cards = create_cards();
     Self {
       cards,
-      flipped_indexes: smallvec![],
+      flipped_indexes: SmallVec::new(),
       matches: 0,
       is_checking: false,
       generation: 0,

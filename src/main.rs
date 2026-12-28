@@ -13,7 +13,7 @@ mod integration_tests;
 
 use assets::Assets;
 use gpui::prelude::*;
-use gpui::{App, Application, Bounds, KeyBinding, TitlebarOptions, WindowBounds, WindowKind, WindowOptions};
+use gpui::{App, Bounds, KeyBinding, TitlebarOptions, WindowBounds, WindowKind, WindowOptions};
 use gpui::{actions, px, size};
 use memory_game::MemoryGame;
 
@@ -23,20 +23,23 @@ static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
 actions!(gpui_memory_game, [Quit, Open, CloseWindow]);
 
 fn main() {
-  #[cfg(all(not(debug_assertions), target_os = "windows"))]
+  #[cfg(target_os = "windows")]
   unsafe {
     use windows::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
     let _ = AttachConsole(ATTACH_PARENT_PROCESS);
   }
 
-  let app = Application::new().with_assets(Assets);
+  let app = gpui_platform::application().with_assets(Assets);
 
   app.run(|cx| {
     // The key name `secondary` can be used as platform specific behavior,
     // on MacOS it is translated to the `cmd` modifier,
     // on all other platforms it is translated to the `control` modifier.
-    cx.bind_keys([KeyBinding::new("secondary-w", Quit, None)]);
-    cx.on_window_closed(|cx| {
+    match KeyBinding::load("secondary-w", Box::new(Quit), None, false, None, cx) {
+      Ok(binding) => cx.bind_keys([binding]),
+      Err(error) => eprintln!("failed to bind secondary-w: {error}"),
+    }
+    cx.on_window_closed(|cx, _window_id| {
       if cx.windows().is_empty() {
         cx.quit();
       }
@@ -64,7 +67,7 @@ fn main() {
       ..Default::default()
     };
     cx.open_window(options, |_window, cx| cx.new(|_cx| MemoryGame::new()))
-      .expect("failed to open window");
+      .detach_and_log_err(cx);
   });
 }
 
