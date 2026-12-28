@@ -36,7 +36,7 @@ jobs:
           - ubuntu-22.04
           - ubuntu-24.04-arm
           - macos-15-intel # Intel
-          - macos-latest # Apple Silicon
+          - macos-15 # Apple Silicon (pin to macOS 15; macos-26 arm64 queue often exceeds GitHub's 15-min limit)
           - windows-latest
 
     env:
@@ -372,7 +372,7 @@ jobs:
         working-directory: target/release
 
       - name: Pre-release (aarch64-apple-darwin)
-        if: matrix.os == 'macos-latest'
+        if: matrix.os == 'macos-15'
         run: zip -r gpui-memory-game-aarch64-apple-darwin.zip gpui-memory-game.app
         working-directory: target/release
 
