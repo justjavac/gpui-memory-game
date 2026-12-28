@@ -118,6 +118,28 @@ jobs:
                 target/release/gpui-memory-game_*.deb \
                 target/release/gpui-memory-game_*.tar.gz
 
+      # cargo-packager downloads AppRun-<arch> with mode 0764, so the AppRun it
+      # copies into the AppDir ends up as 0744. Recent appimagetool builds reject
+      # that mode ("needs at least 0755") and abort packaging. Pre-seed the
+      # cached AppRun with 0755 so cargo-packager reuses it unchanged.
+      - name: Fix AppRun permissions for AppImage packaging
+        if: startsWith(matrix.os, 'ubuntu')
+        shell: bash
+        run: |
+          set -euxo pipefail
+          if [ "${{ runner.arch }}" = "ARM64" ]; then
+            arch="aarch64"
+          else
+            arch="x86_64"
+          fi
+          tools="$HOME/.cache/.cargo-packager/AppImage"
+          mkdir -p "$tools"
+          apprun="$tools/AppRun-$arch"
+          if [ ! -f "$apprun" ]; then
+            curl -fsSL "https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-$arch" -o "$apprun"
+          fi
+          chmod 0755 "$apprun"
+
       - name: Package release
         run: |-
           cargo install cargo-packager
