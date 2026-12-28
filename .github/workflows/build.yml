@@ -28,6 +28,7 @@ jobs:
     name: ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
         os:
           # Ubuntu 22.04 (glibc 2.35) instead of ubuntu-latest (24.04, glibc 2.39) so the
@@ -36,7 +37,6 @@ jobs:
           - ubuntu-22.04
           - ubuntu-24.04-arm
           - macos-15-intel # Intel
-          - macos-15 # Apple Silicon (pin to macOS 15; macos-26 arm64 queue often exceeds GitHub's 15-min limit)
           - windows-latest
 
     env:
@@ -141,9 +141,24 @@ jobs:
           chmod 0755 "$apprun"
 
       - name: Package release
-        run: |-
+        shell: bash
+        run: |
+          set -euo pipefail
           cargo install cargo-packager
-          cargo packager --release
+          for attempt in 1 2 3; do
+            if cargo packager --release; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "cargo packager failed (attempt $attempt), cleaning up and retrying..."
+              if [ "$RUNNER_OS" = "macOS" ]; then
+                hdiutil detach "/Volumes/gpui-memory-game" -force 2>/dev/null || true
+                rm -f target/release/rw.*.dmg || true
+              fi
+              sleep 5
+            fi
+          done
+          exit 1
 
       # cargo-packager's AppImage can embed AppRun and the main binary with owner-only
       # exec bits (e.g. 0744), so non-root users get "Permission denied" at startup,
@@ -371,11 +386,6 @@ jobs:
         run: zip -r gpui-memory-game-x86_64-apple-darwin.zip gpui-memory-game.app
         working-directory: target/release
 
-      - name: Pre-release (aarch64-apple-darwin)
-        if: matrix.os == 'macos-15'
-        run: zip -r gpui-memory-game-aarch64-apple-darwin.zip gpui-memory-game.app
-        working-directory: target/release
-
       - name: Pre-release (windows x86_64)
         if: matrix.os == 'windows-latest'
         run: |
@@ -393,7 +403,6 @@ jobs:
             target/release/gpui-memory-game-x86_64-pc-windows-msvc.zip
             target/release/gpui-memory-game-x86_64-unknown-linux-gnu.zip
             target/release/gpui-memory-game-x86_64-apple-darwin.zip
-            target/release/gpui-memory-game-aarch64-apple-darwin.zip
             target/release/gpui-memory-game-aarch64-unknown-linux-gnu.zip
             target/release/gpui-memory-game_*.dmg
             target/release/gpui-memory-game_*.msi
@@ -401,3 +410,82 @@ jobs:
             target/release/gpui-memory-game_*.deb
             target/release/gpui-memory-game_*.AppImage
             target/release/gpui-memory-game_*.tar.gz
+
+  # GitHub-hosted macOS arm64 runners are heavily contended and queued jobs are
+  # cancelled after 15 minutes, so cross-compile the arm64 build on an Intel
+  # macOS runner instead of relying on a macos-15/macos-26 arm64 runner.
+  build-macos-arm64:
+    name: macos-15-intel (aarch64)
+    runs-on: macos-15-intel
+    env:
+      CARGO_INCREMENTAL: 0
+      RUST_BACKTRACE: full
+      CARGO_TERM_COLOR: always
+
+    steps:
+      - name: Clone repository
+        uses: actions/checkout@v4
+
+      - name: Install stable toolchain
+        uses: actions-rs/toolchain@v1
+        with:
+          profile: minimal
+          toolchain: stable
+          override: true
+          components: rustfmt, clippy
+
+      - name: Add aarch64-apple-darwin target
+        run: rustup target add aarch64-apple-darwin
+
+      - name: Cache
+        uses: actions/cache@v4
+        with:
+          path: |-
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('Cargo.lock') }}-aarch64-apple-darwin
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('Cargo.lock') }}-
+
+      - name: Build release (aarch64-apple-darwin)
+        run: cargo build --release --locked --target aarch64-apple-darwin
+
+      - name: Clean stale packaged artifacts
+        shell: bash
+        run: |
+          rm -f target/aarch64-apple-darwin/release/gpui-memory-game_*.dmg
+
+      - name: Package release
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo install cargo-packager
+          for attempt in 1 2 3; do
+            if cargo packager --release --target aarch64-apple-darwin; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "cargo packager failed (attempt $attempt), cleaning up and retrying..."
+              hdiutil detach "/Volumes/gpui-memory-game" -force 2>/dev/null || true
+              rm -f target/aarch64-apple-darwin/release/rw.*.dmg || true
+              sleep 5
+            fi
+          done
+          exit 1
+
+      - name: Pre-release (aarch64-apple-darwin)
+        run: zip -r gpui-memory-game-aarch64-apple-darwin.zip gpui-memory-game.app
+        working-directory: target/aarch64-apple-darwin/release
+
+      - name: Release
+        uses: softprops/action-gh-release@v2
+        if: |
+          startsWith(github.repository, 'justjavac') &&
+          startsWith(github.ref, 'refs/tags/')
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          files: |
+            target/aarch64-apple-darwin/release/gpui-memory-game-aarch64-apple-darwin.zip
+            target/aarch64-apple-darwin/release/gpui-memory-game_*.dmg
